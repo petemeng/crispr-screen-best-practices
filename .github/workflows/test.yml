@@ -1,0 +1,98 @@
+# ==============================================================================
+# CI: CRISPR Screen Pipeline Test
+# ==============================================================================
+# Runs the full MAGeCK analysis pipeline to ensure reproducibility.
+# Triggered on push/PR to main.
+# ==============================================================================
+
+name: "CI: CRISPR Screen Pipeline Test"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pipeline-test:
+    name: Run CRISPR Screen Pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    defaults:
+      run:
+        shell: bash -l {0}
+
+    steps:
+      # ------------------------------------------------------------------
+      # 1. Checkout repository
+      # ------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------------------
+      # 2. Setup Miniconda with environment
+      # ------------------------------------------------------------------
+      - name: Setup Miniconda
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: environment.yml
+          activate-environment: crispr-screen-bindery
+          auto-activate-base: false
+          miniforge-version: latest
+          use-mamba: true
+
+      # ------------------------------------------------------------------
+      # 3. Verify environment
+      # ------------------------------------------------------------------
+      - name: Verify environment
+        run: |
+          conda info
+          conda list
+          mageck --version || echo "MAGeCK version check"
+          Rscript --version || echo "R version check"
+
+      # ------------------------------------------------------------------
+      # 4. Download data
+      # ------------------------------------------------------------------
+      - name: Download data and generate simulated datasets
+        run: make data
+
+      # ------------------------------------------------------------------
+      # 5. Run MAGeCK analyses
+      # ------------------------------------------------------------------
+      - name: Run MAGeCK test (Sanson A375)
+        run: make mageck-test
+
+      - name: Run MAGeCK MLE (design matrix)
+        run: make mageck-mle
+
+      - name: Run MAGeCK test (CRISPRi)
+        run: make crispri-test
+
+      - name: Run MAGeCK MLE (drug screen)
+        run: make drug-mle
+
+      # ------------------------------------------------------------------
+      # 6. Run R analysis scripts
+      # ------------------------------------------------------------------
+      - name: Run R analysis scripts
+        continue-on-error: true
+        run: make analysis
+
+      # ------------------------------------------------------------------
+      # 7. Smoke test
+      # ------------------------------------------------------------------
+      - name: Run smoke test
+        run: make test
+
+      # ------------------------------------------------------------------
+      # 8. Upload results as artifact
+      # ------------------------------------------------------------------
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-results
+          path: results/
+          retention-days: 14
